@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import cx from 'classnames';
 import {
   Button,
@@ -33,14 +33,44 @@ import styles from './ProjectList.module.scss';
 const T_PATH = 'pages.project.ProjectList';
 const BACKGROUND_LOAD_DELAY_MS = 300;
 
+type LoadState = {
+  hasMore: boolean;
+  isLoadingInitial: boolean;
+  isLoadingMore: boolean;
+  isError: boolean;
+  loadMore: () => Promise<void>;
+};
+
+// Background loading: once the first page is shown, fetch the remaining pages one at a time, with a short
+// pause between requests. Each completed page re-runs this effect, so there is never more than one
+// request in flight.
+const useBackgroundLoad = ({ hasMore, isLoadingInitial, isLoadingMore, isError, loadMore }: LoadState) => {
+  useEffect(() => {
+    if (!hasMore || isLoadingInitial || isLoadingMore || isError) return;
+
+    const timer = window.setTimeout(() => void loadMore(), BACKGROUND_LOAD_DELAY_MS);
+
+    return () => window.clearTimeout(timer);
+  }, [hasMore, isLoadingInitial, isLoadingMore, isError, loadMore]);
+};
+
 const ProjectList = (): JSX.Element => {
   const { t } = useTranslation();
   const [showMyProjects, setShowMyProjects] = useLocalStorage({ defaultValue: true, key: `showMyProjects` });
   const [activeTab, setActiveTab] = useState(0);
   const [includeArchivedProjects, setIncludeArchivedProjects] = useState(false);
-  const { projects, isLoadingInitial, isLoadingMore, isError, hasMore, loadMore } = useAllProjects({
-    includeArchived: includeArchivedProjects,
-  });
+  const mainProjects = useAllProjects();
+  // Archived projects are fetched separately (archived_only) and only after the user asks for them.
+  const archived = useAllProjects({ archivedOnly: true, enabled: includeArchivedProjects });
+  const { isLoadingInitial, isError } = mainProjects;
+  const isLoadingMore = mainProjects.isLoadingMore || archived.isLoadingMore;
+  const projects = useMemo(
+    () =>
+      mainProjects.projects && includeArchivedProjects
+        ? [...mainProjects.projects, ...(archived.projects ?? [])]
+        : mainProjects.projects,
+    [mainProjects.projects, archived.projects, includeArchivedProjects]
+  );
   const { getUser } = useOidcClient();
   const user = getUser();
   const userFullName = user ? (user.profile.name as string) : '';
@@ -51,16 +81,8 @@ const ProjectList = (): JSX.Element => {
 
   usePageTitle(t('PAGES.homepage'));
 
-  // Background loading: once page 1 is shown, fetch the remaining pages one at a time, with a short
-  // pause between requests. Each completed page re-runs this effect, so there is never more than one
-  // request in flight.
-  useEffect(() => {
-    if (!hasMore || isLoadingInitial || isLoadingMore || isError) return;
-
-    const timer = window.setTimeout(() => void loadMore(), BACKGROUND_LOAD_DELAY_MS);
-
-    return () => window.clearTimeout(timer);
-  }, [hasMore, isLoadingInitial, isLoadingMore, isError, loadMore]);
+  useBackgroundLoad(mainProjects);
+  useBackgroundLoad(archived);
 
   const renderToolbar = () => {
     const hasDrupalLink = !!process.env[`REACT_APP_DRUPAL_BASE_URL`];
@@ -181,6 +203,32 @@ const ProjectList = (): JSX.Element => {
     );
     const unpublishedProjects = visibleProjects.filter((p) => !p.archived && !p.published);
 
+    const renderArchivedPanel = () => {
+      if (!includeArchivedProjects) {
+        return (
+          <div className={styles.noProjectsText}>
+            <Button
+              onClick={() => {
+                setActiveTab(3);
+                setIncludeArchivedProjects(true);
+              }}
+            >
+              {loadArchivedProjectsLabel}
+            </Button>
+          </div>
+        );
+      }
+      if (archived.isError) {
+        return (
+          <Notification label={t(`${T_PATH}.errorTitle`)} type="error">
+            {t(`${T_PATH}.errorLoadingProjects`)}
+          </Notification>
+        );
+      }
+      if (archived.projects === undefined) return <Spinner />;
+      return renderProjectList(archivedProjects);
+    };
+
     return (
       <Container wide>
         <Tabs initiallyActiveTab={activeTab}>
@@ -201,22 +249,7 @@ const ProjectList = (): JSX.Element => {
           <TabPanel>{renderProjectList(publishedProjects)}</TabPanel>
           <TabPanel>{renderProjectList(upomingProjects)}</TabPanel>
           <TabPanel>{renderProjectList(unpublishedProjects)}</TabPanel>
-          <TabPanel>
-            {!includeArchivedProjects ? (
-              <div className={styles.noProjectsText}>
-                <Button
-                  onClick={() => {
-                    setActiveTab(3);
-                    setIncludeArchivedProjects(true);
-                  }}
-                >
-                  {loadArchivedProjectsLabel}
-                </Button>
-              </div>
-            ) : (
-              renderProjectList(archivedProjects)
-            )}
-          </TabPanel>
+          <TabPanel>{renderArchivedPanel()}</TabPanel>
         </Tabs>
       </Container>
     );

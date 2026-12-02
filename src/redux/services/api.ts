@@ -76,9 +76,9 @@ export const api = createApi({
   ],
   endpoints: (builder) => ({
     // GET: Fetch all projects
-    getProjects: builder.query<Paginated<Project>, { page: number; pageSize?: number; includeArchived?: boolean }>({
-      query: ({ page, pageSize = 10, includeArchived = false }) =>
-        `projects/?page=${page}&page_size=${pageSize}${includeArchived ? '&include_archived=true' : ''}`,
+    getProjects: builder.query<Paginated<Project>, { page: number; pageSize?: number; archivedOnly?: boolean }>({
+      query: ({ page, pageSize = 10, archivedOnly = false }) =>
+        `projects/?page=${page}&page_size=${pageSize}${archivedOnly ? '&archived_only=true' : ''}`,
     }),
 
     // GET: Fetch salespersons for Contract creation view

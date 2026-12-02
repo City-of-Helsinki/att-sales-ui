@@ -62,7 +62,7 @@ describe('useAllProjects', () => {
     });
 
     expect(trigger).toHaveBeenCalledTimes(1);
-    expect(trigger).toHaveBeenCalledWith({ page: 1, pageSize: 10, includeArchived: false }, true);
+    expect(trigger).toHaveBeenCalledWith({ page: 1, pageSize: 10, archivedOnly: false }, true);
     expect(result.current.hasMore).toBe(true);
     expect(result.current.isComplete).toBe(false);
 
@@ -74,8 +74,8 @@ describe('useAllProjects', () => {
     });
 
     expect(trigger).toHaveBeenCalledTimes(3);
-    expect(trigger).toHaveBeenCalledWith({ page: 2, pageSize: 10, includeArchived: false }, true);
-    expect(trigger).toHaveBeenCalledWith({ page: 3, pageSize: 10, includeArchived: false }, true);
+    expect(trigger).toHaveBeenCalledWith({ page: 2, pageSize: 10, archivedOnly: false }, true);
+    expect(trigger).toHaveBeenCalledWith({ page: 3, pageSize: 10, archivedOnly: false }, true);
     expect(result.current.isComplete).toBe(true);
     expect(result.current.hasMore).toBe(false);
     expect(result.current.projects?.map((p) => p.uuid)).toEqual([
@@ -124,11 +124,11 @@ describe('useAllProjects', () => {
 
     mockedUseLazyGetProjectsQuery.mockReturnValue([trigger]);
 
-    const { rerender } = renderHook(({ includeArchived }) => useAllProjects({ includeArchived }), {
-      initialProps: { includeArchived: false },
+    const { rerender } = renderHook(({ archivedOnly }) => useAllProjects({ archivedOnly }), {
+      initialProps: { archivedOnly: false },
     });
 
-    rerender({ includeArchived: true });
+    rerender({ archivedOnly: true });
 
     expect(abort).toHaveBeenCalledTimes(1);
     expect(trigger).toHaveBeenCalledTimes(2);
@@ -165,12 +165,12 @@ describe('useAllProjects', () => {
     ]);
   });
 
-  it('requests archived projects when includeArchived option is enabled', async () => {
+  it('requests archived projects when archivedOnly option is enabled', async () => {
     const trigger = jest.fn(() => ({
       unwrap: () =>
         Promise.resolve({
           count: 1,
-          results: [{ uuid: 'p1' }],
+          results: [{ uuid: 'p1', archived: true }],
           next: null,
           previous: null,
         }),
@@ -178,12 +178,35 @@ describe('useAllProjects', () => {
 
     mockedUseLazyGetProjectsQuery.mockReturnValue([trigger]);
 
-    const { result, waitFor } = renderHook(() => useAllProjects({ includeArchived: true }));
+    const { result, waitFor } = renderHook(() => useAllProjects({ archivedOnly: true }));
 
     await waitFor(() => {
       expect(result.current.isComplete).toBe(true);
     });
 
-    expect(trigger).toHaveBeenCalledWith({ page: 1, pageSize: 10, includeArchived: true }, true);
+    expect(trigger).toHaveBeenCalledWith({ page: 1, pageSize: 10, archivedOnly: true }, true);
+  });
+
+  it('does not request anything while disabled and loads once enabled', async () => {
+    const trigger = jest.fn(() => ({
+      unwrap: () =>
+        Promise.resolve({ count: 1, results: [{ uuid: 'a1', archived: true }], next: null, previous: null }),
+    }));
+
+    mockedUseLazyGetProjectsQuery.mockReturnValue([trigger]);
+
+    const { result, rerender, waitFor } = renderHook(({ enabled }) => useAllProjects({ archivedOnly: true, enabled }), {
+      initialProps: { enabled: false },
+    });
+
+    expect(trigger).not.toHaveBeenCalled();
+    expect(result.current.isLoadingInitial).toBe(false);
+    expect(result.current.projects).toBeUndefined();
+
+    rerender({ enabled: true });
+
+    await waitFor(() => expect(result.current.projects?.map((p) => p.uuid)).toEqual(['a1']));
+
+    expect(trigger).toHaveBeenCalledTimes(1);
   });
 });
